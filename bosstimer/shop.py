@@ -527,3 +527,22 @@ def items_norm(t):
 def payload_items(items):
     """Itens como o site espera (sem os campos internos, como a chave de leitura)."""
     return [{k: x[k] for k in ("game_item_id", "name", "quantity", "price")} for x in items]
+
+
+def age_hours(sh):
+    """Horas desde o último registro da loja (campo updated_at do site); 0 se não der para ler."""
+    import datetime
+    try:
+        t = datetime.datetime.fromisoformat(str(sh.get("updated_at") or sh.get("created_at")).replace("Z", "+00:00"))
+        return (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() / 3600
+    except Exception:
+        return 0.0
+
+
+def expired(sh):
+    """Loja móvel some do site com 48 h; casas não expiram."""
+    return sh.get("kind") == "mobile" and age_hours(sh) > 48
+
+
+def stale(sh):
+    return sh.get("kind") == "mobile" and age_hours(sh) > 24

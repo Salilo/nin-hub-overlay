@@ -7,7 +7,7 @@ import threading
 import time
 import tkinter as tk
 
-from bosstimer import app, core, dock, items, oremap, room, shop, shopui
+from bosstimer import app, central, core, dock, items, oremap, room, shop, shopui
 from bosstimer.roundui import RFrame, RBtn, fit_all
 
 KEY = "#010203"                      # cor "furada": transparente e não pega clique
@@ -159,16 +159,19 @@ class Overlay:
         self.oremap = oremap.OreMap(self.root, cfg, lambda: self.cfg["window_title"])
         self.dock = dock.Dock(self.root, cfg, lambda: self.cfg["window_title"], self.oremap)
         self.dock.overlay = self   # as configurações do mapa-múndi também controlam a janelinha de bosses
+        self._ev_prev, self._ev_logged = None, set()
+        self.events = self._load_events()
+        self.central = central.Central(self.root, cfg, lambda: self.cfg["window_title"], self, self.dock)
+        self.dock.build_settings(self.central.config_parent())
+        self.dock.refresh_account()
         if cfg.get("oremap_auto", True):
             self.oremap.toggle()   # o overlay do mapa-múndi fica sempre ligado: só aparece com o mapa aberto
         self.tray = None
         self.start_tray()
         self.tick()
         self.poll_keys()
-        if cfg.get("start_hidden"):
-            self.root.after(300, self.hide_to_tray)
-        else:
-            self.root.after(800, lambda: self.say("O programa fica na bandeja do relógio. " + self.toggle_hint(), 6000))
+        self.root.after(300, self.hide_to_tray)   # a lista de bosses nunca aparece sozinha ao abrir: o ícone da bandeja ou o botão da Central mostram
+        self.root.after(900, self.notify_started)
 
     def px(self, n):
         return max(8, round(n * self.sc))
@@ -245,7 +248,7 @@ class Overlay:
     def shop_set(self, mode, text=""):
         """mode: "" (conta), "collect" (lendo itens) ou "confirm" (resumo). text: mensagem mostrada abaixo."""
         self.shop_mode = mode
-        if getattr(self, "dock", None):
+        if getattr(self, "dock", None) and hasattr(self.dock, "_acc_text"):
             self.dock.refresh_account()
         if mode == "confirm":
             self.shop_map_var.set(shop.ALLOWED_MAPS.get(self.shop_map, ""))
@@ -747,11 +750,15 @@ class Overlay:
     def build_rows(self, snap):
         for w in self.rows_frame.winfo_children():
             w.destroy()
-        self.rows = {}
+        self.rows = self._make_rows(self.rows_frame, snap)
+        fit_all(self.shell)
+
+    def _make_rows(self, parent, snap):
+        rows = {}
         for t in snap:
             k = t["key"]
             mine = t.get("src") == self.cfg["client_id"]
-            card = RFrame(self.rows_frame, fill=PANEL, outline=BORDER, radius=12, padx=4, pady=4)
+            card = RFrame(parent, fill=PANEL, outline=BORDER, radius=12, padx=4, pady=4)
             card.boss_id = t["boss_id"]
             card.pack(fill="x", pady=2)
             ci = card.inner
@@ -781,17 +788,57 @@ class Overlay:
             else:
                 self.btn(acts, "▶", lambda k=k: self._act(self.timers.play, k), icon=True, size=22, fg=OK).pack(pady=(0, 2))
             self.btn(acts, "✕", lambda k=k: self._act(self.timers.remove, k), icon=True, size=22, fg="#ff9b9b").pack()
-            self.rows[k] = {"card": card, "time": time_lab, "state": state_lab, "fill": fill, "mine": mine, "out": None}
-        fit_all(self.shell)
+            rows[k] = {"card": card, "time": time_lab, "state": state_lab, "fill": fill, "mine": mine, "out": None}
+        return rows
+
+    # ---------- registro de bosses (histórico) ----------
+    def _events_file(self):
+        return core.USER / "registro.json"
+
+    def _load_events(self):
+        try:
+            return json.loads(self._events_file().read_text(encoding="utf-8"))[-300:]
+        except Exception:
+            return []
+
+    def _track_events(self, snap, now):
+        """Compara os timers com a rodada anterior e anota: avistado, morreu (timer começou) e nasceu."""
+        cur = {t["key"]: (t["state"], t["respawn_at"]) for t in snap}
+        new = []
+        if self._ev_prev is not None:
+            for t in snap:
+                k, st, ra = t["key"], t["state"], t["respawn_at"]
+                old = self._ev_prev.get(k)
+                mine = t.get("src") == self.cfg["client_id"]
+                kind = None
+                if st == "seen" and (old is None or old[0] != "seen"):
+                    kind = "avistado"
+                elif st == "running" and (old is None or old[1] != ra) and ra > now:
+                    kind = "morreu"
+                elif st == "running" and ra <= now and (k, ra) not in self._ev_logged and old is not None:
+                    kind = "nasceu"
+                    self._ev_logged.add((k, ra))
+                if kind:
+                    new.append({"t": now, "name": t["name"], "map": t.get("map") or "", "kind": kind, "mine": mine})
+        else:
+            self._ev_logged.update((t["key"], t["respawn_at"]) for t in snap if t["state"] == "running" and t["respawn_at"] <= now)
+        self._ev_prev = cur
+        if new:
+            self.events = (self.events + new)[-300:]
+            try:
+                self._events_file().write_text(json.dumps(self.events, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
 
     def _outline(self, w, color):
         if w["out"] != color:   # só redesenha quando a cor muda
             w["out"] = color
             w["card"].recolor(outline=color)
 
-    def paint_rows(self, snap, now):
+    def paint_rows(self, snap, now, rows=None, alert=True):
+        rows = self.rows if rows is None else rows
         for t in snap:
-            w = self.rows.get(t["key"])
+            w = rows.get(t["key"])
             if not w:
                 continue
             base = MEU if w["mine"] else ACC
@@ -816,7 +863,7 @@ class Overlay:
                     w["fill"].place(relwidth=1); w["fill"].config(bg=OK)
                     self._outline(w, OK if on else BORDER)
                     k = (t["key"], t["respawn_at"])
-                    if k not in self.alerted:
+                    if alert and k not in self.alerted:
                         self.alerted.add(k)
                         threading.Thread(target=self.beep, daemon=True).start()
                 else:
@@ -858,12 +905,17 @@ class Overlay:
         try:
             import pystray
             from PIL import Image, ImageDraw
-            img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-            d = ImageDraw.Draw(img)
-            d.rounded_rectangle((2, 2, 62, 62), 14, fill=(10, 13, 22, 255), outline=(143, 123, 255, 255), width=3)
-            d.ellipse((14, 18, 50, 50), fill=(95, 211, 154, 255))
-            d.polygon([(32, 8), (42, 22), (22, 22)], fill=(95, 211, 154, 255))
-            d.rectangle((30, 44, 34, 58), fill=(10, 13, 22, 255))
+            try:   # cara da personagem (data/icone.png); se faltar, usa o desenho antigo abaixo
+                from .core import ROOT
+                img = Image.open(ROOT / "data" / "icone.png").convert("RGBA").resize((64, 64), Image.LANCZOS)
+            except Exception:
+                img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+                d = ImageDraw.Draw(img)
+                d.rounded_rectangle((2, 2, 62, 62), 14, fill=(10, 13, 22, 255), outline=(143, 123, 255, 255), width=3)
+                d.ellipse((14, 18, 50, 50), fill=(95, 211, 154, 255))
+                d.polygon([(32, 8), (42, 22), (22, 22)], fill=(95, 211, 154, 255))
+                d.rectangle((30, 44, 34, 58), fill=(10, 13, 22, 255))
+
             menu = pystray.Menu(
                 pystray.MenuItem("Mostrar / esconder", lambda: self.cmds.put("toggle"), default=True),
                 pystray.MenuItem("Configurações", lambda: self.cmds.put("settings")),
@@ -873,6 +925,16 @@ class Overlay:
             self.tray.run_detached()
         except Exception:
             self.tray = None   # sem bandeja o programa continua funcionando (Insert e o ✕ ainda escondem/mostram)
+
+    def notify_started(self):
+        """Aviso do Windows (balão da bandeja) de que o programa abriu, já que nenhuma janela aparece."""
+        try:
+            if self.tray is not None:
+                k = self.cfg.get("toggle_key", "insert")
+                msg = (f"Aperte {k.capitalize()} para abrir a Central. " if k != "off" else "") + "O programa fica na bandeja do relógio (ao lado do relógio)."
+                self.tray.notify(msg, "Nin Hub Overlay aberto")
+        except Exception:
+            pass
 
     def hide_to_tray(self):
         self.hide_tip()
@@ -924,7 +986,7 @@ class Overlay:
             vk = self.TOGGLE_KEYS.get(self.cfg.get("toggle_key", "insert"))
             down = bool(vk and core.user32.GetAsyncKeyState(vk) & 0x8000)
             if down and not self.toggle_was_down:
-                self.toggle_window()
+                self.central.toggle()
             self.toggle_was_down = down
             ovk = self.TOGGLE_KEYS.get(self.cfg.get("oremap_key", "f9"))
             odown = bool(ovk and core.user32.GetAsyncKeyState(ovk) & 0x8000)
@@ -963,7 +1025,7 @@ class Overlay:
     def update_masks(self):
         """Janelas do programa (barra, tooltip, configurações): o OCR as vê pretas, então nunca lê o próprio texto."""
         rects = []
-        for w in (self.root, self.tip, self.settings):
+        for w in (self.root, self.tip, self.settings, getattr(self, "central", None) and self.central.win if getattr(self, "central", None) and self.central.visible else None):
             try:
                 if w is not None and w.winfo_exists():
                     rects.append((w.winfo_rootx() - 2, w.winfo_rooty() - 2, w.winfo_rootx() + w.winfo_width() + 2, w.winfo_rooty() + w.winfo_height() + 2))
@@ -1107,7 +1169,7 @@ class Overlay:
 
     def open_settings(self):
         """A configuração dos bosses mora na janela de configurações do mapa-múndi (aba "Bosses")."""
-        self.dock.open_settings("boss")
+        self.dock.open_settings("boss")   # a Central abre na página Configurações
 
     def reset_settings(self):
         keep = {"room", "client_id", "pos", "window_title", "map_roi", "boss_roi", "bar_full_frac"}
@@ -1129,6 +1191,20 @@ class Overlay:
             self.row_sig = sig
             self.build_rows(snap)
         self.paint_rows(snap, now)
+        try:
+            self._track_events(snap, now)
+        except Exception as e:
+            app.log(f"registro erro: {e.__class__.__name__}: {e}")
+        try:
+            c = self.central
+            if sig != getattr(self, "_central_sig", None) and c.visible and c.tab == "bosses":
+                c.rebuild_rows(snap)
+            self._central_sig = sig
+            if c.visible and c.tab == "bosses":
+                self.paint_rows(snap, now, c.rows, alert=False)
+            c.update(now, snap)
+        except Exception as e:
+            app.log(f"central erro: {e.__class__.__name__}: {e}")
         fit_all(self.shell)   # a janela cresce/encolhe com o conteúdo (RFrame não avisa sozinho)
         try:   # a janela ficou mais larga: não deixa passar do canto direito da tela
             x, y, w = self.root.winfo_x(), self.root.winfo_y(), self.root.winfo_width()
@@ -1143,7 +1219,7 @@ class Overlay:
         if snap:
             self.empty.pack_forget()
         else:
-            self.empty.config(text="Nenhum chefe na lista. Selecione um chefe no jogo ou use “+ Chefe”. Shift sobre um chefe mostra os drops.")
+            self.empty.config(text="Nenhum boss na lista. Selecione um boss no jogo ou use “+ Boss”. Shift sobre um boss mostra os drops.")
             self.empty.pack(fill="x", pady=2)
         if self.cfg["room"] and not self.code():
             self.cfg["room"] = ""

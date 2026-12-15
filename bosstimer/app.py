@@ -4,6 +4,7 @@ Uso:  python -m bosstimer.app              (overlay)
       python -m bosstimer.app --calibrate  (salva debug/frame.png e debug/mapa.png, mostra o mapa lido e as pontuações)
 """
 import json
+import os
 import sys
 import threading
 import time
@@ -272,6 +273,46 @@ def selftest(maps):
     print("OCR:", repr(raw), "->", name)
 
 
+_single_handle = None   # fica vivo até o programa fechar: é ele que segura o "já tem um aberto"
+
+
+def already_running():
+    """Só um overlay por vez. Duas cópias desenham ícones em cima um do outro e leem a tela em dobro.
+    Versões novas se acham por um mutex nomeado; versões antigas (sem mutex) e cópias do .exe, pelo nome do processo.
+    Se já houver outro, mostra um aviso de erro e devolve True."""
+    global _single_handle
+    import ctypes
+    other = False
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        _single_handle = k32.CreateMutexW(None, False, "Local\\NinHubOverlay-instancia-unica")
+        other = k32.GetLastError() == 183   # ERROR_ALREADY_EXISTS
+    except Exception:
+        pass
+    if not other and getattr(sys, "frozen", False):
+        try:   # o .exe de arquivo único tem 2 processos (o que descompacta e o que roda): os dois são "este"
+            import csv
+            import io
+            import subprocess
+            mine = {os.getpid(), os.getppid()}
+            for name in ("NinHubOverlay.exe", "BossTimer.exe"):
+                out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=6,
+                                     creationflags=0x08000000).stdout
+                for row in csv.reader(io.StringIO(out)):
+                    if len(row) > 1 and row[0].lower() == name.lower() and int(row[1]) not in mine:
+                        other = True
+        except Exception:
+            pass
+    if other:
+        try:
+            ctypes.windll.user32.MessageBoxW(0, "Já existe outro Nin Hub Overlay aberto.\n\nFeche o outro (ícone ao lado do relógio > Sair do programa) antes de abrir este.",
+                                             "Nin Hub Overlay", 0x10 | 0x40000)   # MB_ICONERROR | MB_TOPMOST
+        except Exception:
+            pass
+    return other
+
+
 def main():
     cfg = load_config()
     bosses, maps = load_data()
@@ -282,6 +323,8 @@ def main():
     elif "--selftest" in sys.argv:
         selftest(maps)
     else:
+        if already_running():
+            return
         from bosstimer.overlay import Overlay
         Overlay(cfg, bosses, maps).run()
 

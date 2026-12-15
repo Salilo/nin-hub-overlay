@@ -153,14 +153,29 @@ class RBtn(RFrame):
     """Botão de cantos arredondados (pílula ou redondo); troca de cor ao passar o mouse. `.config(text=, fg=)` muda o rótulo."""
 
     def __init__(self, parent, text, cmd, fg="#f3f1ee", normal="#202027", hot="#3a2f17", outline="#4a3d24", radius=12, padx=10, pady=2,
-                 icon=False, size=26, font=("Segoe UI", 8)):
+                 icon=False, size=26, font=("Segoe UI", 9)):
         super().__init__(parent, fill=normal, outline=outline, radius=size // 2 if icon else radius, padx=padx, pady=pady,
                          fixed=(size, size) if icon else None, autowidth=not icon)
-        if icon and font == ("Segoe UI", 8):
+        if icon and font == ("Segoe UI", 9):
             font = ("Segoe UI Symbol", 9)
         self.lab = tk.Label(self.inner, text=text, bg=normal, fg=fg, font=font, cursor="hand2", bd=0)
         self.lab.pack(expand=True)
         self.normal, self.hot = normal, hot
+        self.configure(takefocus=1, highlightthickness=0)
+        self._pre_focus = None
+
+        def focus_in(e):
+            self._pre_focus = self.outline
+            self.recolor(outline="#ffd58a")
+
+        def focus_out(e):
+            if self._pre_focus is not None:
+                self.recolor(outline=self._pre_focus)
+                self._pre_focus = None
+        self.bind("<FocusIn>", focus_in)
+        self.bind("<FocusOut>", focus_out)
+        self.bind("<Return>", lambda e: cmd())
+        self.bind("<space>", lambda e: cmd())
         for w in (self, self.inner, self.lab):
             w.bind("<Enter>", lambda e: self.recolor(fill=self.hot))
             w.bind("<Leave>", lambda e: self.recolor(fill=self.normal))

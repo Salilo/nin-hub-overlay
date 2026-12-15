@@ -21,9 +21,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 from bosstimer import atlas, core
 from bosstimer.roundui import KEY, RFrame, Scroller
 
-BG, BG2, FG, MUT = "#101014", "#1d1d23", "#f3f1ee", "#9a9aa5"   # fundo, campo, texto, texto fraco
-CARD, CARD2, BOX = "#17171c", "#202027", "#09090c"       # cartão, linha/chip, quadro dos ícones
-GOLD, GOLD_LT, LINE = "#e8b04a", "#ffd58a", "#4a3d24"    # acento dourado (igual à borda de mapa selecionado do jogo)
+BG, BG2, FG, MUT = "#0c0b0a", "#14110d", "#f3f1ee", "#b0a48f"   # fundo, campo, texto, texto fraco
+CARD, CARD2, BOX = "#17140f", "#1d1912", "#0b0a09"       # cartão, linha/chip, quadro dos ícones
+GOLD, GOLD_LT, LINE = "#e8b04a", "#ffd58a", "#3a2f20"    # acento dourado (igual à borda de mapa selecionado do jogo)
 ACC = GOLD
 BTN_SIZE = 28                   # botões redondos (configurações, recarregar) ao lado do X do jogo
 BTN_W, BTN_H = 38, 167          # tamanho dos botões verdes no jogo
@@ -180,7 +180,6 @@ class Dock:
         self.results.pack(fill="x", padx=12, pady=(0, 12))
         self.oremap.layers = (self.show_ores, self.show_mobs)
         self._build_buttons()
-        self._build_settings()
 
     # ---------- peças reutilizáveis ----------
     def _pill(self, parent, text, var, key):
@@ -201,6 +200,14 @@ class Dock:
             self._layer_changed(key, var)
         self._bind_all(pill, click)
         paint()
+
+        def keep_synced():   # a Central também liga/desliga a camada: a pílula acompanha
+            try:
+                paint()
+                pill.after(600, keep_synced)
+            except tk.TclError:
+                pass
+        pill.after(600, keep_synced)
 
     def _icon_box(self, parent, pil, box=36, keep=None, outline=LINE):
         """Quadro escuro arredondado com a imagem centralizada, sem deformar (a imagem já vem ajustada por proporção)."""
@@ -293,7 +300,7 @@ class Dock:
         self._suppress = time.time() + 1.5
         self._tb_key = None
         self.oremap.state = None
-        for w in (self.info, self.search, self.btn_cfg, self.btn_reload, self.btn_boss, self.settings):
+        for w in (self.info, self.search, self.btn_cfg, self.btn_reload, self.btn_boss):
             w.withdraw()
         self._shown = False
         self._info_key = None
@@ -338,20 +345,28 @@ class Dock:
         "eco": "Lê a tela bem menos vezes: o programa fica mais leve, mas os ícones demoram um pouco para acompanhar um arrasto rápido.",
     }
 
-    def _build_settings(self):
-        self.settings, self.settings_shell = self._window()
-        b = self.settings_shell.inner
+    def build_settings(self, parent):
+        self._build_settings(parent)
+
+    def _build_settings(self, parent):
+        b = parent   # a página "Configurações" da Central
         self._settings_open = False
-        top = tk.Frame(b, bg=BG)
-        top.pack(fill="x", padx=14, pady=(12, 0))
-        head = tk.Frame(top, bg=BG)
-        head.pack(fill="x")
-        # conta do site (registro de lojas): no topo, visível em qualquer aba sem rolar
-        acc = RFrame(top, fill=CARD2, outline=GOLD, radius=14, padx=10, pady=8)
-        acc.pack(fill="x", pady=(10, 0))
+        top = tk.Frame(b, bg=BG, width=190)   # barra lateral com as seções
+        top.pack(side="left", fill="y", padx=(18, 8), pady=14)
+        right = tk.Frame(b, bg=BG)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 18), pady=14)
+        self._settings_sc = Scroller(right, BG)
+        self._settings_sc.pack(fill="both", expand=True)
+        page_acc = tk.Frame(self._settings_sc.inner, bg=BG)
+        page_map = tk.Frame(self._settings_sc.inner, bg=BG)
+        page_boss = tk.Frame(self._settings_sc.inner, bg=BG)
+        page_about = tk.Frame(self._settings_sc.inner, bg=BG)
+        tk.Label(page_acc, text="Conta do site e leitura de lojas", bg=BG, fg=FG, font=("Segoe UI", 14, "bold"), anchor="w").pack(fill="x", pady=(0, 8))
+        acc = RFrame(page_acc, fill=CARD2, outline=GOLD, radius=14, padx=10, pady=8)
+        acc.pack(fill="x", pady=(0, 0))
         self._acc_text = tk.StringVar()
         tk.Label(acc.inner, textvariable=self._acc_text, bg=CARD2, fg=GOLD_LT, font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
-        tk.Label(acc.inner, text="Gere o código em Meu perfil > Overlay no site.", bg=CARD2, fg=MUT, font=("Segoe UI", 8),
+        tk.Label(acc.inner, text="Gere o código em Meu perfil > Overlay no site.", bg=CARD2, fg=MUT, font=("Segoe UI", 9),
                  anchor="w").pack(fill="x", pady=(2, 6))
         arow = tk.Frame(acc.inner, bg=CARD2)
         arow.pack(fill="x")
@@ -384,22 +399,11 @@ class Dock:
                 o.shop_set(o.shop_mode, "")
         self._bind_all(self._rd_pill, toggle_reading)
         tk.Label(acc.inner, text="Quando ligado, o overlay lê a janela da loja aberta no jogo e oferece registrá-la no site. "
-                                 "Desligado: nada é lido nem enviado.", bg=CARD2, fg=MUT, font=("Segoe UI", 8), anchor="w", justify="left",
-                 wraplength=300).pack(fill="x", pady=(4, 0))
+                                 "Desligado: nada é lido nem enviado.", bg=CARD2, fg=MUT, font=("Segoe UI", 9), anchor="w", justify="left",
+                 wraplength=560).pack(fill="x", pady=(4, 0))
         self.refresh_account()
-        tabs = tk.Frame(top, bg=BG)
-        tabs.pack(fill="x", pady=(10, 0))
-        self._settings_sc = Scroller(b, BG)
-        self._settings_sc.pack(fill="x", padx=(14, 8), pady=(0, 12))
-        page_map = tk.Frame(self._settings_sc.inner, bg=BG)
-        page_boss = tk.Frame(self._settings_sc.inner, bg=BG)
         wrap = page_map   # os controles do mapa-múndi vão na 1ª aba; mais abaixo `wrap` passa a ser a aba dos bosses
         self._tab_pills = {}
-        x = tk.Label(head, text="✕", bg=BG, fg=MUT, cursor="hand2", font=("Segoe UI", 11))
-        x.pack(side="right")
-        x.bind("<Button-1>", lambda e: self._toggle_settings())
-        tk.Frame(head, bg=GOLD, width=3, height=16).pack(side="left")
-        tk.Label(head, text="Configurações", bg=BG, fg=GOLD_LT, font=("Segoe UI", 11, "bold")).pack(side="left", padx=8)
 
         def section(text):
             tk.Label(wrap, text=text, bg=BG, fg=MUT, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", pady=(14, 5))
@@ -417,7 +421,7 @@ class Dock:
             self._key_btn_text.set("aperte a tecla… (Esc cancela)")
         self._bind_all(kb, start_capture)
         tk.Label(wrap, text="Com o mapa aberto, apertar essa tecla fecha o overlay na hora, sem esperar o jogo fechar o mapa.",
-                 bg=BG, fg=MUT, font=("Segoe UI", 8), anchor="w", justify="left", wraplength=290).pack(fill="x", pady=(6, 0))
+                 bg=BG, fg=MUT, font=("Segoe UI", 9), anchor="w", justify="left", wraplength=520).pack(fill="x", pady=(6, 0))
 
         section("VELOCIDADE DO OVERLAY NO MAPA")
         row = tk.Frame(wrap, bg=BG)
@@ -442,7 +446,7 @@ class Dock:
             pills[key] = p
         desc.pack(fill="x", pady=(8, 0))
         tk.Label(wrap, text="Com o mapa parado o programa já reduz o ritmo sozinho: o consumo só sobe enquanto você arrasta.",
-                 bg=BG, fg=MUT, font=("Segoe UI", 8), anchor="w", justify="left", wraplength=290).pack(fill="x", pady=(6, 0))
+                 bg=BG, fg=MUT, font=("Segoe UI", 9), anchor="w", justify="left", wraplength=520).pack(fill="x", pady=(6, 0))
 
         def slider(label, key, lo, hi, default, scale, apply):
             section(label)
@@ -452,14 +456,14 @@ class Dock:
             val.pack(side="right")
 
             def changed(v):
-                val.config(text=f"{float(v):.0f}")
+                val.config(text=f"{float(v):.0f}%")
                 self.cfg[key] = float(v) / scale
                 apply()
                 self._save_cfg_later()
             sc = tk.Scale(line, from_=lo, to=hi, orient="horizontal", showvalue=False, bg=GOLD, troughcolor=CARD2, bd=0, relief="flat",
-                          highlightthickness=0, activebackground=GOLD_LT, sliderrelief="flat", sliderlength=16, width=10, command=changed)
+                          highlightthickness=0, activebackground=GOLD_LT, sliderrelief="flat", sliderlength=22, width=14, command=changed)
             sc.set(float(self.cfg.get(key, default)) * scale)
-            val.config(text=f"{float(self.cfg.get(key, default)) * scale:.0f}")
+            val.config(text=f"{float(self.cfg.get(key, default)) * scale:.0f}%")
             sc.pack(side="left", fill="x", expand=True)
         slider("OPACIDADE DAS JANELAS (%)", "dock_alpha", 50, 100, 0.9, 100, self._apply_alpha)
         slider("TAMANHO DOS ÍCONES E MONSTROS NO MAPA (%)", "oremap_icon_scale", 60, 160, 100, 1, lambda: self.oremap.reload_icons())
@@ -468,7 +472,7 @@ class Dock:
         # ---------- overlay de bosses (a janelinha de timers, que fica sobre o jogo) ----------
         # ---------- aba "Bosses": toda a configuração da janelinha de timers (antes era uma janela separada) ----------
         wrap = page_boss
-        tk.Label(wrap, text="A janelinha de timers que aparece sobre o jogo, fora do mapa-múndi.", bg=BG, fg=MUT, font=("Segoe UI", 8), anchor="w").pack(fill="x", pady=(4, 0))
+        tk.Label(wrap, text="A janelinha de timers que aparece sobre o jogo, fora do mapa-múndi.", bg=BG, fg=MUT, font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(4, 0))
 
         def ov_apply(rebuild=False):
             ov = getattr(self, "overlay", None)
@@ -547,7 +551,7 @@ class Dock:
                     ov_apply()
                 self._save_cfg_later()
             sc = tk.Scale(line, from_=lo, to=hi, orient="horizontal", showvalue=False, bg=GOLD, troughcolor=CARD2, bd=0, relief="flat",
-                          highlightthickness=0, activebackground=GOLD_LT, sliderrelief="flat", sliderlength=16, width=10, command=changed)
+                          highlightthickness=0, activebackground=GOLD_LT, sliderrelief="flat", sliderlength=22, width=14, command=changed)
             sc.set(int(self.cfg.get(key, default)))
             val.config(text=f"{int(self.cfg.get(key, default))}{unit}")
             sc.pack(side="left", fill="x", expand=True)
@@ -563,7 +567,7 @@ class Dock:
         ov_choice("VER DROPS DE UM BOSS (SEGURAR SOBRE ELE)", "drops_key", keys)
         ov_choice("VER INFO DE UM ITEM DO JOGO (SEGURAR SOBRE ELE)", "item_key", keys)
         ov_choice("IDIOMA DA DESCRIÇÃO DO ITEM", "info_lang", [("pt", "Português"), ("en", "English")])
-        ov_choice("MOSTRAR/ESCONDER A JANELINHA", "toggle_key", [("insert", "Insert"), ("home", "Home"), ("end", "End"), ("pause", "Pause"), ("f8", "F8"), ("f9", "F9"),
+        ov_choice("ABRIR/FECHAR A CENTRAL", "toggle_key", [("insert", "Insert"), ("home", "Home"), ("end", "End"), ("pause", "Pause"), ("f8", "F8"), ("f9", "F9"),
                                                                   ("f10", "F10"), ("f11", "F11"), ("f12", "F12"), ("off", "Só pela bandeja")])
 
         # vida em que o timer começa, por faixa de vida do boss
@@ -580,7 +584,7 @@ class Dock:
                 val.config(text=f"{int(float(v))}%")
                 self._save_cfg_later()
             sc = tk.Scale(wrap, from_=1, to=100, orient="horizontal", showvalue=False, bg=GOLD, troughcolor=CARD2, bd=0, relief="flat",
-                          highlightthickness=0, activebackground=GOLD_LT, sliderrelief="flat", sliderlength=16, width=10, command=changed)
+                          highlightthickness=0, activebackground=GOLD_LT, sliderrelief="flat", sliderlength=22, width=14, command=changed)
             sc.set(round(self.cfg["trigger_points"][idx][1] * 100))
             val.config(text=f"{round(self.cfg['trigger_points'][idx][1] * 100)}%")
             sc.pack(fill="x")
@@ -607,7 +611,7 @@ class Dock:
         # abas
         def show_tab(name):
             self._tab = name
-            for n, pg in (("map", page_map), ("boss", page_boss)):
+            for n, pg in (("acc", page_acc), ("map", page_map), ("boss", page_boss), ("about", page_about)):
                 if n == name:
                     pg.pack(fill="x")
                 else:
@@ -619,14 +623,23 @@ class Dock:
                     c.configure(fg=GOLD_LT if on else MUT)
             self._settings_sc.refresh(self._settings_max)
         self._show_tab = show_tab
-        self._settings_max = 640
-        for n, text in (("map", "Mapa-múndi"), ("boss", "Bosses")):
-            p = RFrame(tabs, fill=CARD2, outline=LINE, radius=13, padx=14, pady=3, autowidth=True)
-            p.pack(side="left", padx=(0, 6))
-            tk.Label(p.inner, text=text, bg=CARD2, fg=MUT, font=("Segoe UI", 10, "bold"), cursor="hand2").pack()
+        self._settings_max = 470
+        for n, text in (("acc", "Conta e lojas"), ("map", "Mapa"), ("boss", "Timers e bosses"), ("about", "Sobre")):
+            p = RFrame(top, fill=CARD2, outline=LINE, radius=11, padx=12, pady=6)
+            p.pack(fill="x", pady=3)
+            tk.Label(p.inner, text=text, bg=CARD2, fg=MUT, font=("Segoe UI", 11, "bold"), cursor="hand2", anchor="w").pack(fill="x")
             self._bind_all(p, lambda e, n=n: show_tab(n))
             self._tab_pills[n] = p
-        show_tab("map")
+        tk.Label(page_about, text="Nin Hub Overlay", bg=BG, fg=FG, font=("Segoe UI", 14, "bold"), anchor="w").pack(fill="x")
+        tk.Label(page_about, text="Versão 2.1.0. O programa só lê a imagem da janela do jogo; nada é injetado nem lido da memória do jogo.", bg=BG, fg=MUT,
+                 font=("Segoe UI", 9), anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(4, 10))
+        for text, url in (("Abrir o site", "https://nin-trade.pages.dev"), ("Código e novidades no GitHub", "https://github.com/Salilo/nin-hub-overlay"),
+                          ("Baixar a versão mais recente", "https://github.com/Salilo/nin-hub-overlay/releases/latest")):
+            p = RFrame(page_about, fill=CARD2, outline=LINE, radius=11, padx=14, pady=6, autowidth=True)
+            p.pack(anchor="w", pady=3)
+            tk.Label(p.inner, text=text, bg=CARD2, fg=GOLD_LT, font=("Segoe UI", 10), cursor="hand2").pack()
+            self._bind_all(p, lambda e, u=url: __import__("webbrowser").open(u))
+        show_tab("acc")
 
     def refresh_account(self):
         on = bool(self.cfg.get("shop_token"))
@@ -643,13 +656,15 @@ class Dock:
         self._save_job = self.root.after(600, self._save_cfg)   # sliders disparam muitas vezes: grava só quando para
 
     def _toggle_settings(self):
-        self._settings_open = not self._settings_open
-        if not self._settings_open:
-            self.settings.withdraw()
+        c = self.overlay.central
+        if c.visible and c.tab == "config":
+            c.close()
+        else:
+            self.open_settings(self._tab)
 
     def open_settings(self, tab="map"):
-        """Abre a janela de configurações já numa aba (a engrenagem da janelinha de bosses abre a aba dos bosses)."""
-        self._settings_open = True
+        """Abre a Central na página de configurações, já numa aba (a engrenagem da janelinha de bosses abre a aba dos bosses)."""
+        self.overlay.central.open("config")
         self._show_tab(tab)
 
     # ---------- detecção (thread) ----------
@@ -823,24 +838,8 @@ class Dock:
                 if self._shown:
                     for w in (self.info, self.search, self.btn_cfg, self.btn_reload, self.btn_boss):
                         w.withdraw()
-                    if not self._settings_open:
-                        self.settings.withdraw()
                     self._shown = False
                     self._info_key = None
-                if self._settings_open:   # aberta pela engrenagem da janelinha de bosses, mesmo sem o mapa-múndi
-                    hw = core.find_window(self.title_fn())
-                    rc = core.client_rect(hw) if hw else None
-                    if rc:
-                        self.settings.update_idletasks()
-                        self._fit_all(self.settings_shell)
-                        self.settings_shell._fit()
-                        self._place(self.settings, rc[2] - 350, rc[1] + 60, 334, self.settings_shell.winfo_reqheight())
-                        if not self.settings.winfo_viewable():
-                            self.settings.deiconify()
-                            set_noactivate(self.settings, True)
-                        self.settings.lift()
-                elif self.settings.winfo_viewable():
-                    self.settings.withdraw()
             else:
                 rc, W = lay["rc"], lay["W"]
                 if not self._shown:
@@ -863,16 +862,6 @@ class Dock:
                         set_noactivate(self.btn_boss, True)
                 elif self.btn_boss.winfo_viewable():
                     self.btn_boss.withdraw()
-                if self._settings_open:
-                    self.settings.update_idletasks()
-                    sx = rc[0] + (lay["px0"] - 334 - 14 if lay['open'] else W - 350)   # com o painel do jogo aberto, a janela fica à esquerda dele
-                    self._fit_all(self.settings_shell)
-                    self.settings_shell._fit()
-                    self._place(self.settings, sx, rc[1] + 46, 334, self.settings_shell.winfo_reqheight())
-                    if not self.settings.winfo_viewable():
-                        self.settings.deiconify()
-                        set_noactivate(self.settings, True)
-                    self.settings.lift()
                 self._update_info(lay)
         except Exception as e:
             from bosstimer import app
@@ -1017,41 +1006,126 @@ class Dock:
         if res:
             self.show_card(res[0])
 
-    def show_card(self, r):
+    ITEM_URL = "https://nin-trade.pages.dev/#/itens/"
+    SHOP_MAP_NAMES = {296: "Asoki Village", 326: "Northern Asoki", 190: "Kinsen Quarters", 452: "Kenko Village"}
+
+    def _shops_for(self, parent, gid, bg):
+        """Lojas que o site anuncia vendendo o item (menor preço primeiro). Busca em segundo plano e preenche quando chega."""
+        import json as _json
+        import urllib.request
+        from bosstimer import room, shop
+        holder = tk.Frame(parent, bg=bg)
+        holder.pack(fill="x")
+        parent = holder
+        lab = tk.Label(parent, text="Consultando o site…", bg=bg, fg=MUT, font=("Segoe UI", 9), anchor="w")
+        lab.pack(fill="x")
+        out = {}
+
+        def work():
+            try:
+                u = (f"{room.URL}/rest/v1/shop_items?game_item_id=eq.{int(gid)}&select=quantity,price,shops!inner(name,owner_name,map_id,kind,open,updated_at,created_at)"
+                     "&shops.open=eq.true&order=price.asc&limit=30")
+                rq = urllib.request.Request(u, headers={"apikey": room.KEY})
+                out["rows"] = _json.loads(urllib.request.urlopen(rq, timeout=12).read().decode("utf-8"))
+            except Exception:
+                out["rows"] = None
+
+        threading.Thread(target=work, daemon=True).start()
+
+        def done():
+            if "rows" not in out:
+                return self.root.after(250, done)
+            try:
+                if not lab.winfo_exists():
+                    return
+                rows = out["rows"]
+                if rows is not None:
+                    rows = [r for r in rows if not shop.expired(r["shops"])][:8]
+                if rows is None:
+                    lab.config(text="Não consegui consultar o site agora.")
+                    return
+                if not rows:
+                    lab.config(text="Nenhuma loja anunciando esse item.")
+                    return
+                lab.destroy()
+                for r in rows:
+                    sh = r["shops"]
+                    where = shop.ALLOWED_MAPS.get(sh["map_id"]) or self.SHOP_MAP_NAMES.get(sh["map_id"], "mapa " + str(sh["map_id"]))
+                    old = shop.stale(sh)
+                    rr = RFrame(parent, fill=bg, outline="#e5484d", radius=10, padx=4, pady=2) if old else tk.Frame(parent, bg=bg)
+                    rr.pack(fill="x", pady=3)
+                    rr0 = rr
+                    if old:
+                        rr = rr.inner
+                    col = tk.Frame(rr, bg=bg)
+                    col.pack(side="left", fill="x", expand=True)
+                    tk.Label(col, text=(sh.get("owner_name") or sh["name"]), bg=bg, fg=FG, font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+                    tk.Label(col, text=f"{where} · {'móvel' if sh['kind'] == 'mobile' else 'em casa'} · estoque {r['quantity']}", bg=bg, fg=MUT,
+                             font=("Segoe UI", 9), anchor="w").pack(fill="x")
+                    if old:
+                        tk.Label(col, text="⚠ Loja registrada há mais de 24 horas", bg=bg, fg="#ff8a8e", font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x")
+                    tk.Label(rr, text=f"{r['price']:,} ryo".replace(",", "."), bg=bg, fg=GOLD_LT, font=("Segoe UI", 10, "bold")).pack(side="right")
+                    tk.Frame(parent, bg="#26262d", height=1).pack(fill="x")
+                for top in (parent.winfo_toplevel(),):
+                    pass
+                self.root.after(30, self._after_shops)
+            except tk.TclError:
+                pass
+        self.root.after(250, done)
+
+    def _after_shops(self):
+        try:
+            self._fit_all(self.search_shell)
+            c = getattr(getattr(self, "overlay", None), "central", None)
+            if c is not None and c.visible and c.tab == "busca":
+                from bosstimer.roundui import fit_all
+                fit_all(c.det_sc.inner)
+                keep = c.det_sc.cv.yview()[0]
+                c.det_sc.refresh(c._view_h())
+                c.det_sc.cv.yview_moveto(keep)
+        except tk.TclError:
+            pass
+
+    def show_card(self, r, container=None, keep=None, on_close=None, wrap=170):
         """Detalhes de um resultado (mob, item, minério ou mapa) abaixo da busca."""
-        self._clear(self.results)
-        self._card_imgs = []
-        card = RFrame(self.results, fill=CARD, outline=LINE, radius=14, padx=12, pady=12)
+        if container is None:
+            self._clear(self.results)
+            self._card_imgs = []
+        card = RFrame(container if container is not None else self.results, fill=CARD, outline=LINE, radius=14, padx=12, pady=12)
         card.pack(fill="x", pady=(2, 0))
         box = card.inner
         head = tk.Frame(box, bg=CARD)
         head.pack(fill="x")
         kind, ref = r["kind"], r["ref"]
-        keep = self._card_imgs
-        x = tk.Label(head, text="✕", bg=CARD, fg=MUT, cursor="hand2", font=("Segoe UI", 11))
+        keep = keep if keep is not None else self._card_imgs
+        x = tk.Label(head, text="✕", bg=CARD, fg=MUT, cursor="hand2", font=("Segoe UI", 13), padx=8, pady=2)
         x.pack(side="right", anchor="n")
-        x.bind("<Button-1>", lambda e: (self.q.set(""), self._leave_entry()))
+        x.bind("<Button-1>", (lambda e: on_close()) if on_close else (lambda e: (self.q.set(""), self._leave_entry())))
 
         def title(text, sub, pil):
             if pil is not None:
                 self._icon_box(head, pil, 54, keep).pack(side="left", padx=(0, 11))
             col = tk.Frame(head, bg=CARD)
             col.pack(side="left", fill="x", expand=True)
-            tk.Label(col, text=text, bg=CARD, fg=GOLD_LT, font=("Segoe UI", 13, "bold"), anchor="w", wraplength=170, justify="left").pack(fill="x")
+            tk.Label(col, text=text, bg=CARD, fg=GOLD_LT, font=("Segoe UI", 13, "bold"), anchor="w", wraplength=wrap, justify="left").pack(fill="x")
             if sub:
-                tk.Label(col, text=sub, bg=CARD, fg=MUT, font=("Segoe UI", 9), anchor="w", wraplength=170, justify="left").pack(fill="x")
+                tk.Label(col, text=sub, bg=CARD, fg=MUT, font=("Segoe UI", 9), anchor="w", wraplength=wrap, justify="left").pack(fill="x")
 
         def section(text):
             tk.Label(box, text=text, bg=CARD, fg=MUT, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", pady=(12, 3))
 
-        def row(pil, text, right="", color=FG, outline=LINE):
+        def row(pil, text, right="", color=FG, outline=LINE, url=None):
             rr = tk.Frame(box, bg=CARD)
             rr.pack(fill="x", pady=3)
+            if url:
+                rr.configure(cursor="hand2")
             if pil is not None:
                 self._icon_box(rr, pil, 28, keep, outline=outline).pack(side="left", padx=(0, 9))
             tk.Label(rr, text=text, bg=CARD, fg=color, font=("Segoe UI", 9, "bold" if color != FG else "normal"), anchor="w").pack(side="left")
             if right:
                 tk.Label(rr, text=right, bg=CARD, fg=GOLD_LT, font=("Segoe UI", 10, "bold")).pack(side="right")
+            if url:
+                self._bind_all(rr, lambda e, u=url: __import__("webbrowser").open(u))
             tk.Frame(box, bg="#26262d", height=1).pack(fill="x")
 
         if kind == "mob":
@@ -1064,17 +1138,27 @@ class Dock:
             section("DROPS")
             for it, ch, q in ref["drops"][:8]:
                 col = atlas.RARITY_COLOR.get(it.get("rarity") or "Common", FG)   # cor do item pela raridade, como nos peixes
-                row(atlas.item_image(it.get("game_item_id"), (22, 22)), it.get("game_name") or it["item_name"], f"{ch:g}%" if ch is not None else "", col, col)
+                row(atlas.item_image(it.get("game_item_id"), (22, 22)), it.get("game_name") or it["item_name"], f"{ch:g}%" if ch is not None else "", col, col,
+                    url=self.ITEM_URL + str(it["id"]) if it.get("id") else None)
         elif kind == "item":
             title(r["label"], f"{ref.get('game_type_name') or ''} · {ref.get('rarity') or ''} · nv {ref.get('required_level') or 0}", atlas.item_image(ref.get("game_item_id"), (44, 44)))
+            if ref.get("id"):
+                lk = tk.Label(box, text="Abrir o item no site ↗", bg=CARD, fg=GOLD_LT, cursor="hand2", font=("Segoe UI", 9, "bold", "underline"), anchor="w")
+                lk.pack(fill="x", pady=(8, 0))
+                lk.bind("<Button-1>", lambda e, u=self.ITEM_URL + str(ref["id"]): __import__("webbrowser").open(u))
             desc = ref.get("game_description") or ref.get("game_description_pt") or ""
             if desc and "�" not in desc:
-                tk.Label(box, text=desc[:170], bg=CARD, fg="#d6d6dc", font=("Segoe UI", 9), anchor="w", justify="left", wraplength=250).pack(fill="x", pady=(9, 0))
+                dl = tk.Label(box, text=desc[:240], bg=CARD, fg="#d6d0c4", font=("Segoe UI", 9), anchor="w", justify="left", wraplength=wrap + 80)
+                dl.pack(fill="x", pady=(9, 0))
+                dl.bind("<Configure>", lambda e, l=dl: l.configure(wraplength=max(120, e.width - 6)))
             if ref.get("game_price"):
                 tk.Label(box, text=f"Preço: {ref['game_price']:,} ryo".replace(",", "."), bg=CARD, fg=MUT, font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(4, 0))
+            if ref.get("game_item_id"):
+                section("LOJAS NO SITE")
+                self._shops_for(box, ref["game_item_id"], CARD)
             drops = self.atlas.mobs_dropping(ref)
             if drops:
-                section("DROPA DE")
+                section("DROPADO POR")
                 for mob, ch, q in drops[:8]:
                     row(atlas.mob_image(mob["npc"], (22, 22)), mob["name"], f"{ch:g}%" if ch is not None else "")
         elif kind == "ore":
